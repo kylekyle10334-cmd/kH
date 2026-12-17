@@ -107269,7 +107269,7 @@ local boot = (function()
         -- kh.lua), no key needed. getgenv().KiciaRerunUrl replaces it, getgenv().KiciaRerunFile (a workspace file)
         -- wins over both.
         local RERUN_URL = getgenv().KiciaRerunUrl
-            or "https://raw.githubusercontent.com/kylekyle10334-cmd/kH/main/kh.lua"
+            or "https://raw.githubusercontent.com/kkbisnyu-sys/222/main/kh.lua"
         local RERUN_LOADER = [[
 -- the account, read from the marker path this text is given ("LOAD_PERSISTENT" becomes accounts/<id>/LOAD_PERSISTENT)
 local _acct = string.match("LOAD_PERSISTENT", "accounts/(%%d+)/") or "?"
