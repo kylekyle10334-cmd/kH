@@ -13206,7 +13206,11 @@ do
         ["Auto (window inactive)"] = "自動(視窗不在前景時)",
         ["Auto, keep 3D on"] = "自動,保留 3D 畫面",
         ["Off"] = "關閉",
-        ["Cuts the load when several clients are open: 3D rendering off, lowest graphics, 60 fps cap. Auto = only while this Roblox window is not the active one. Keep 3D on = lower quality and fps cap only. Always = also while the window is active."] = "同時開好幾個 Roblox 時降低負擔:關閉 3D 畫面、畫質調到最低、FPS 鎖 60。自動 = 只有這個 Roblox 視窗不在前景時才啟用。保留 3D 畫面 = 只降畫質和鎖 FPS。一直開著 = 視窗在前景時也啟用。",
+        ["Cuts the load when several clients are open: 3D rendering off, lower graphics and an fps cap (both adjustable with the two sliders below). Auto = only while this Roblox window is not the active one. Keep 3D on = lower quality and fps cap only. Always = also while the window is active."] = "同時開好幾個 Roblox 時降低負擔:關閉 3D 畫面、降低畫質、限制 FPS(畫質和 FPS 上限可用下面兩個滑桿調整)。自動 = 只有這個 Roblox 視窗不在前景時才啟用。保留 3D 畫面 = 只降畫質和鎖 FPS。一直開著 = 視窗在前景時也啟用。",
+        ["Low-Load FPS Cap"] = "低負載 FPS 上限",
+        ["Low-Load Graphics Quality"] = "低負載畫質等級",
+        ["FPS cap while low-load is active (5-360). Lower = less CPU/GPU per client. Saved per account."] = "低負載啟用時的 FPS 上限(5-360)。越低每個客戶端越省 CPU/GPU。每個帳號各自儲存。",
+        ["Graphics quality level while low-load is active (1 = lowest, 10 = highest). Saved per account."] = "低負載啟用時的畫質等級(1 = 最低,10 = 最高)。每個帳號各自儲存。",
         ["Re-run After Teleport"] = "傳送後自動重新執行",
         ["Silent Load"] = "靜默載入(不自動開選單)",
         ["Enable Notifications"] = "啟用通知",
@@ -15535,8 +15539,29 @@ do
             end
         end
     end
+    -- adjustable values (APL-style sliders): FPS cap 5-360 and graphics quality 1-10 while low-load is on, one file each per account
+    K.PerfCap, K.PerfQuality = K.PerfCap or 60, K.PerfQuality or 1
+    function K.SetPerfCap(v)
+        v = math.clamp(math.floor((tonumber(v) or 60) + 0.5), 5, 360)
+        K.PerfCap = v
+        local wrf = K.fn and K.fn("writefile")
+        if wrf then pcall(wrf, K.AccountDir .. "/perf_cap.txt", tostring(v)) end
+    end
+    function K.SetPerfQuality(v)
+        v = math.clamp(math.floor((tonumber(v) or 1) + 0.5), 1, 10)
+        K.PerfQuality = v
+        local wrf = K.fn and K.fn("writefile")
+        if wrf then pcall(wrf, K.AccountDir .. "/perf_quality.txt", tostring(v)) end
+    end
     pcall(function()
         if K.PerfMode == nil then
+            for _, spec in ipairs({ { "perf_cap.txt", "PerfCap", 5, 360 }, { "perf_quality.txt", "PerfQuality", 1, 10 } }) do
+                local f = K.AccountDir .. "/" .. spec[1]
+                if isfile(f) then
+                    local n = tonumber((string.gsub(readfile(f), "%s+", "")))
+                    if n then K[spec[2]] = math.clamp(math.floor(n + 0.5), spec[3], spec[4]) end
+                end
+            end
             K.PerfMode = "off" -- default: off (the user turns it on in Settings > General > Startup > Low-Load Mode)
             local perfFile = K.AccountDir .. "/perf_mode.txt"
             if isfile(perfFile) then
@@ -15545,7 +15570,10 @@ do
             end
         end
         local RS = game:GetService("RunService")
-        local LOW_CAP = 60
+        local appliedCap, appliedQ = nil, nil
+        local function qualityEnum()
+            return Enum.QualityLevel["Level" .. string.format("%02d", K.PerfQuality or 1)]
+        end
         local cur, saved = "normal", nil -- "normal" | "low" | "low-keep3d"
         local function active()
             local ok, a = pcall(isrbxactive)
@@ -15575,8 +15603,9 @@ do
                 pcall(function() saved.cap = getfpscap() end)
                 pcall(function() saved.quality = settings().Rendering.QualityLevel end)
                 local r1 = target == "low-keep3d" or pcall(function() RS:Set3dRenderingEnabled(false) end)
-                local r2 = pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
-                local r3 = pcall(setfpscap, LOW_CAP)
+                local r2 = pcall(function() settings().Rendering.QualityLevel = qualityEnum() end)
+                local r3 = pcall(setfpscap, K.PerfCap or 60)
+                appliedCap, appliedQ = K.PerfCap, K.PerfQuality
                 cur = target
                 K.Log("perf", string.format("low-load on [%s] (3d off=%s, quality=%s, cap=%s; was cap=%s quality=%s)",
                     tostring(K.PerfMode), tostring(r1), tostring(r2), tostring(r3), tostring(saved.cap), tostring(saved.quality)))
@@ -15585,6 +15614,17 @@ do
         task.spawn(function()
             while not K.destroyed do
                 setState(want())
+                -- the sliders were moved while low-load is on: apply the new values at once
+                if cur ~= "normal" then
+                    if appliedCap ~= K.PerfCap then
+                        appliedCap = K.PerfCap
+                        pcall(setfpscap, K.PerfCap or 60)
+                    end
+                    if appliedQ ~= K.PerfQuality then
+                        appliedQ = K.PerfQuality
+                        pcall(function() settings().Rendering.QualityLevel = qualityEnum() end)
+                    end
+                end
                 task.wait(1)
             end
         end)
@@ -35463,10 +35503,24 @@ arg:AddDropdown({
 Label = "Low-Load Mode",
 Options = K.PerfOrder or { "Auto (window inactive)", "Auto, keep 3D on", "Always", "Off" },
 Default = (K.PerfModes and K.PerfModes[K.PerfMode or "off"]) or "Off",
-Tooltip = "Cuts the load when several clients are open: 3D rendering off, lowest graphics, 60 fps cap. Auto = only while this Roblox window is not the active one. Keep 3D on = lower quality and fps cap only. Always = also while the window is active.",
+Tooltip = "Cuts the load when several clients are open: 3D rendering off, lower graphics and an fps cap (both adjustable with the two sliders below). Auto = only while this Roblox window is not the active one. Keep 3D on = lower quality and fps cap only. Always = also while the window is active.",
 OnChanged = function(mode)
 if mode ~= nil and K.SetPerfMode then K.SetPerfMode(mode) end
 end,
+})
+arg:AddSlider({
+Label = "Low-Load FPS Cap",
+Min = 5, Max = 360, Step = 1,
+Default = K.PerfCap or 60,
+Tooltip = "FPS cap while low-load is active (5-360). Lower = less CPU/GPU per client. Saved per account.",
+OnChanged = function(v) if K.SetPerfCap then K.SetPerfCap(v) end end,
+})
+arg:AddSlider({
+Label = "Low-Load Graphics Quality",
+Min = 1, Max = 10, Step = 1,
+Default = K.PerfQuality or 1,
+Tooltip = "Graphics quality level while low-load is active (1 = lowest, 10 = highest). Saved per account.",
+OnChanged = function(v) if K.SetPerfQuality then K.SetPerfQuality(v) end end,
 })
 arg:AddToggle({ Label = "Re-run After Teleport", Config = arg3 })
 local stateData = arg2:GetStateData()
